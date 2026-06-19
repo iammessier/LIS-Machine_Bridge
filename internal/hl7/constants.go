@@ -92,3 +92,12 @@ const (
 	EB byte = 0x1C // End Block (FS)
 	CR byte = 0x0D // Carriage Return
 )
+
+const (
+	ValueTypeNM = "NM"
+	ValueTypeST = "ST"
+	ValueTypeTX = "TX"
+	ValueTypeFT = "FT"
+	ValueTypeCE = "CE"
+	ValueTypeED = "ED"
+)

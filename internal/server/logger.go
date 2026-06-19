@@ -34,7 +34,13 @@ func (s *Server) logMessage(msg *hl7.Message) {
 		log.Printf("Reference Range : %s", r.ReferenceRange)
 		log.Printf("Flag            : %s", r.Flag)
 		log.Printf("Status          : %s", r.Status)
-	}
+		if r.Attachment != nil {
 
+			log.Printf("Attachment Type : %s", r.Attachment.Type)
+			log.Printf("Subtype         : %s", r.Attachment.Subtype)
+			log.Printf("Encoding        : %s", r.Attachment.Encoding)
+			log.Printf("Size            : %d bytes", len(r.Attachment.Data))
+		}
+	}
 	log.Println("===============================")
 }

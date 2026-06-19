@@ -41,7 +41,7 @@ func parseOBR(f []string) OBR {
 
 func parseOBX(f []string) OBX {
 
-	return OBX{
+	obx := OBX{
 		SetID:          field(f, OBXSetID),
 		ValueType:      field(f, OBXValueType),
 		TestCode:       field(f, OBXTestCode),
@@ -53,4 +53,19 @@ func parseOBX(f []string) OBX {
 		Status:         field(f, OBXStatus),
 		ResultTime:     field(f, OBXResultTime),
 	}
+
+	switch obx.ValueType {
+
+	case ValueTypeED:
+
+		attachment, err := parseED(field(f, OBXValue))
+		if err == nil {
+			obx.Attachment = attachment
+		}
+
+	default:
+		obx.Value = field(f, OBXValue)
+	}
+
+	return obx
 }

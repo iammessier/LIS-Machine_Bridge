@@ -42,6 +42,8 @@ type OBX struct {
 	Flag       string
 	Status     string
 	ResultTime string
+	Attachment *ED
+
 }
 
 type MSA struct {
