@@ -39,8 +39,10 @@ const (
 // ----------------------------
 const (
 	OBRSetID          = 1
-	OBRSampleID       = 2
+	OBRPlacerOrderNumber       = 2
+	OBRFillerOrderNumber       = 3
 	OBRUniversalID    = 4
+	OBRObservationTime = 7
 	OBRCollectionTime = 14
 	OBRSpecimen       = 15
 )

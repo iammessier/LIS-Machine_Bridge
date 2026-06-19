@@ -20,7 +20,7 @@ func (s *Server) logMessage(msg *hl7.Message) {
 	log.Printf("Receiving Facility   : %s", msg.Header.ReceivingFacility)
 
 	if len(msg.Orders) > 0 {
-		log.Printf("Sample ID            : %s", msg.Orders[0].SampleID)
+		log.Printf("Sample ID            : %s", msg.Orders[0].SampleID())
 		log.Printf("Specimen             : %s", msg.Orders[0].Specimen)
 	}
 

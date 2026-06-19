@@ -6,3 +6,12 @@ func field(fields []string, index int) string {
 	}
 	return fields[index]
 }
+
+func (o OBR) SampleID() string {
+
+	if o.PlacerOrderNumber != "" {
+		return o.PlacerOrderNumber
+	}
+
+	return o.FillerOrderNumber
+}

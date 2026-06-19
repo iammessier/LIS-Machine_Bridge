@@ -26,7 +26,10 @@ type PID struct {
 
 type OBR struct {
 	SetID      string
-	SampleID   string
+	PlacerOrderNumber string
+	FillerOrderNumber string
+	TestCode string
+	TestName string
 	Specimen   string
 	CollectionTime string
 }

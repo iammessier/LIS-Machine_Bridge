@@ -33,7 +33,8 @@ func parseOBR(f []string) OBR {
 
 	return OBR{
 		SetID:          field(f, OBRSetID),
-		SampleID:       field(f, OBRSampleID),
+		PlacerOrderNumber: field(f, OBRPlacerOrderNumber),
+		FillerOrderNumber: field(f, OBRFillerOrderNumber),
 		CollectionTime: field(f, OBRCollectionTime),
 		Specimen:       field(f, OBRSpecimen),
 	}
