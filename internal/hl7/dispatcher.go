@@ -20,6 +20,9 @@ func dispatch(msg *Message, fields []string) {
 	case SegmentOBX:
 		msg.Results = append(msg.Results, parseOBX(fields))
 
+	case SegmentMSA:
+		msg.MSA = parseMSA(fields)
+
 	}
 
 }

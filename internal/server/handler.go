@@ -8,6 +8,7 @@ import (
 )
 
 func (s *Server) handleMessage(conn net.Conn, raw []byte) {
+	s.logRawMessage(raw)
 
 	msg, err := hl7.Parse(raw)
 	if err != nil {
@@ -15,31 +16,15 @@ func (s *Server) handleMessage(conn net.Conn, raw []byte) {
 		return
 	}
 
-	
+	s.logMessage(msg)
 
-	log.Println("========== HL7 Parsed ==========")
-
-	log.Printf("Message Type : %s", msg.Header.MessageType)
-	log.Printf("Message ID   : %s", msg.Header.MessageID)
-	log.Printf("Version      : %s", msg.Header.Version)
-
-	if len(msg.Orders) > 0 {
-		log.Printf("Sample ID    : %s", msg.Orders[0].SampleID)
-		log.Printf("Specimen     : %s", msg.Orders[0].Specimen)
+	if err := s.sendACK(conn, msg); err != nil {
+		log.Println(err)
+		return
 	}
 
-	for _, r := range msg.Results {
-
-		log.Println("------------------------------")
-		log.Printf("Test Code    : %s", r.TestCode)
-		log.Printf("Test Name    : %s", r.TestName)
-		log.Printf("Value        : %s", r.Value)
-		log.Printf("Unit         : %s", r.Unit)
-		log.Printf("Flag         : %s", r.Flag)
-		log.Printf("Status       : %s", r.Status)
-
-	}
-
-	log.Println("===============================")
-
+	// Future
+	// s.saveRawMessage(msg)
+	// s.storeResults(msg)
+	// s.audit(msg)
 }

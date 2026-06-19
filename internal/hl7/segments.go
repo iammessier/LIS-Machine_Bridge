@@ -1,10 +1,22 @@
 package hl7
 
+
 type MSH struct {
+	EncodingCharacters string
+
+	SendingApplication string
+	SendingFacility    string
+
+	ReceivingApplication string
+	ReceivingFacility    string
+
+	Timestamp string
+
 	MessageType string
 	MessageID   string
-	Version     string
-	Timestamp   string
+
+	ProcessingID string
+	Version      string
 }
 
 type PID struct {

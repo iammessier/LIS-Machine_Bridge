@@ -5,6 +5,8 @@ type Message struct {
 	Patient PID
 	Orders  []OBR
 	Results []OBX
+
+	MSA *MSA //pointer to MSA segment for ACK messages
 }
 
 type ACK struct {

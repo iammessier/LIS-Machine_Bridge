@@ -6,11 +6,11 @@ import (
 	"io"
 )
 
-const (
-	SB byte = 0x0B // Start Block (VT)
-	EB byte = 0x1C // End Block (FS)
-	CR byte = 0x0D // Carriage Return
-)
+// const (
+// 	SB byte = 0x0B // Start Block (VT)
+// 	EB byte = 0x1C // End Block (FS)
+// 	CR byte = 0x0D // Carriage Return
+// )
 
 func ReadMessage(r io.Reader) ([]byte, error) {
 

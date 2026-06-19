@@ -3,10 +3,21 @@ package hl7
 func parseMSH(f []string) MSH {
 
 	return MSH{
+		EncodingCharacters: field(f, MSHEncodingChars),
+
+		SendingApplication: field(f, MSHSendingApp),
+		SendingFacility:    field(f, MSHSendingFac),
+
+		ReceivingApplication: field(f, MSHReceivingApp),
+		ReceivingFacility:    field(f, MSHReceivingFac),
+
+		Timestamp: field(f, MSHTimestamp),
+
 		MessageType: field(f, MSHMessageType),
 		MessageID:   field(f, MSHMessageID),
-		Version:     field(f, MSHVersion),
-		Timestamp:   field(f, MSHTimestamp),
+
+		ProcessingID: field(f, MSHProcessingID),
+		Version:      field(f, MSHVersion),
 	}
 }
 

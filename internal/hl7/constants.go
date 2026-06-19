@@ -6,6 +6,7 @@ const (
 	SegmentPID = "PID"
 	SegmentOBR = "OBR"
 	SegmentOBX = "OBX"
+	SegmentMSA = "MSA"
 )
 
 // ----------------------------
@@ -59,4 +60,35 @@ const (
 	OBXStatus        = 11
 	OBXPreviousValue = 13
 	OBXResultTime    = 14
+)
+
+// ----------------------------
+// MSA Fields
+// ----------------------------
+const (
+	MSAAcknowledgmentCode = 1
+	MSAMessageControlID   = 2
+)
+
+// ----------------------------
+// HL7 Message Types
+// ----------------------------
+const (
+	MessageTypeORU = "ORU^R01"
+	MessageTypeACK = "ACK^R01"
+)
+
+// ----------------------------
+// HL7 ACK Codes
+// ----------------------------
+const (
+	AckCodeAA = "AA" // Application Accept
+	AckCodeAE = "AE" // Application Error
+	AckCodeAR = "AR" // Application Reject
+)
+
+const (
+	SB byte = 0x0B // Start Block (VT)
+	EB byte = 0x1C // End Block (FS)
+	CR byte = 0x0D // Carriage Return
 )
