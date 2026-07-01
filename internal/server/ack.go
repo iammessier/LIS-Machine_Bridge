@@ -17,9 +17,9 @@ func (s *Server) sendACK(conn net.Conn, msg *hl7.Message) error {
 		return err
 	}
 
-	log.Println("========== ACK ==========")
+	log.Printf("%s ========== ACK ==========", s.prefix())
 	log.Println(string(data))
-	log.Println("=========================")
+	log.Printf("%s =========================", s.prefix())
 
 	return mllp.WriteMessage(conn, data)
 }

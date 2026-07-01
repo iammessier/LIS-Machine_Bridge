@@ -1,17 +1,24 @@
 package main
 
 import (
+	"context"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/iammessier/lis-machine-bridge/internal/server"
+	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
+	"github.com/iammessier/lis-machine-bridge/internal/bridge"
 )
 
 func main() {
 	log.Println("Starting LIS Machine Bridge...")
 
-	srv := server.New(":5000")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	if err := srv.Start(); err != nil {
+	mgr := bridge.NewManager(analyzers.DefaultConfigs())
+	if err := mgr.Run(ctx); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -1,43 +1,60 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"net"
+
+	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
 )
 
 type Server struct {
-	address string
+	config   analyzers.Config
+	mapper   analyzers.Mapper
+	listener net.Listener
 }
 
-func New(address string) *Server {
+func New(cfg analyzers.Config) *Server {
 	return &Server{
-		address: address,
+		config: cfg,
+		mapper: analyzers.MapperFor(cfg.Type),
 	}
 }
 
-func (s *Server) Start() error {
+func (s *Server) prefix() string {
+	return fmt.Sprintf("[%s]", s.config.Name)
+}
 
-	listener, err := net.Listen("tcp", s.address)
+func (s *Server) Start() error {
+	listener, err := net.Listen("tcp", s.config.ListenAddr())
 	if err != nil {
 		return err
 	}
 
-	defer listener.Close()
+	s.listener = listener
 
-	log.Printf("Listening on %s", s.address)
+	log.Printf("%s Listening on %s (type=%s id=%s)", s.prefix(), s.config.ListenAddr(), s.config.Type, s.config.ID)
 
 	for {
-
 		conn, err := listener.Accept()
 		if err != nil {
-			log.Println(err)
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			log.Printf("%s accept error: %v", s.prefix(), err)
 			continue
 		}
 
-		log.Printf("Machine connected: %s", conn.RemoteAddr())
+		log.Printf("%s Machine connected: %s", s.prefix(), conn.RemoteAddr())
 
 		go s.handleConnection(conn)
-
 	}
+}
 
+func (s *Server) Stop() error {
+	if s.listener != nil {
+		return s.listener.Close()
+	}
+	return nil
 }

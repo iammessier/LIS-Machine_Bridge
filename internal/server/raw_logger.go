@@ -3,9 +3,7 @@ package server
 import "log"
 
 func (s *Server) logRawMessage(raw []byte) {
-
-	log.Println("========== RAW HL7 ==========")
+	log.Printf("%s ========== RAW HL7 ==========", s.prefix())
 	log.Println(string(raw))
-	log.Println("=============================")
-
+	log.Printf("%s =============================", s.prefix())
 }
