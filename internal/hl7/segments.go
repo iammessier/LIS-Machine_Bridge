@@ -53,3 +53,36 @@ type MSA struct {
 	AcknowledgmentCode string
 	MessageControlID   string
 }
+
+type QRD struct {
+	QueryDateTime            string
+	QueryFormatCode          string
+	QueryPriority            string
+	QueryID                  string
+	QuantityLimitedRequest   string
+	WhoSubjectFilter         string
+	WhatSubjectFilter        string
+	WhatDepartmentDataCode   string
+}
+
+type QRF struct {
+	WhereSubjectFilter    string
+	WhenDataStartDateTime string
+	WhenDataEndDateTime   string
+	WhatUserQualifier     string
+	OtherSubjectFilter    string
+	Barcode               string
+}
+
+type QAK struct {
+	QueryTag       string
+	ResponseStatus string
+}
+
+type DSP struct {
+	SetID        string
+	DisplayLevel string
+	DataLine     string
+	LogicalBreak string
+	ResultID     string
+}

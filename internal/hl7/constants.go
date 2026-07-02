@@ -7,6 +7,12 @@ const (
 	SegmentOBR = "OBR"
 	SegmentOBX = "OBX"
 	SegmentMSA = "MSA"
+	SegmentQRD = "QRD"
+	SegmentQRF = "QRF"
+	SegmentQAK = "QAK"
+	SegmentERR = "ERR"
+	SegmentDSP = "DSP"
+	SegmentDSC = "DSC"
 )
 
 // ----------------------------
@@ -65,6 +71,32 @@ const (
 )
 
 // ----------------------------
+// QRD Fields
+// ----------------------------
+const (
+	QRDQueryDateTime          = 1
+	QRDQueryFormatCode        = 2
+	QRDQueryPriority          = 3
+	QRDQueryID                = 4
+	QRDQuantityLimitedRequest = 7
+	QRDWhoSubjectFilter       = 8
+	QRDWhatSubjectFilter      = 9
+	QRDWhatDepartmentDataCode = 10
+)
+
+// ----------------------------
+// QRF Fields
+// ----------------------------
+const (
+	QRFWhereSubjectFilter    = 1
+	QRFWhenDataStartDateTime = 2
+	QRFWhenDataEndDateTime   = 3
+	QRFWhatUserQualifier     = 4
+	QRFOtherSubjectFilter    = 5
+	QRFBarcode               = 15
+)
+
+// ----------------------------
 // MSA Fields
 // ----------------------------
 const (
@@ -78,6 +110,10 @@ const (
 const (
 	MessageTypeORU = "ORU^R01"
 	MessageTypeACK = "ACK^R01"
+	MessageTypeQRY = "QRY^Q02"
+	MessageTypeQCK = "QCK^Q02"
+	MessageTypeACKQ = "ACK^Q03"
+	MessageTypeDSR  = "DSR^Q03"
 )
 
 // ----------------------------

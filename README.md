@@ -1,32 +1,30 @@
 # LIS Machine Bridge
 
-A TCP/MLLP bridge for receiving HL7 lab results from clinical analyzers. Built in Go with no external dependencies, it listens for analyzer connections, parses observation result messages, logs them, and sends back HL7 acknowledgments.
+A TCP/MLLP bridge for bidirectional HL7 communication with clinical analyzers. Built in Go with no external dependencies, it routes inbound messages by type, processes results and order queries, and sends vendor-compliant HL7 responses.
 
-The bridge sits between lab instruments and a Laboratory Information System (LIS). Each physical analyzer is assigned its own TCP listener on a dedicated port with an [`analyzers.Config`](internal/analyzers/config.go) identity — the bridge knows which instrument sent a message from the port it arrived on, not by inspecting HL7 headers. Today it implements the **analyzer → bridge** path: ingestion and ACK. Forwarding results to a LIS and persisting attachments to disk are not yet wired up.
+The bridge sits between lab instruments and a Laboratory Information System (LIS). Each physical analyzer is assigned its own TCP listener on a dedicated port with an [`analyzers.Config`](internal/analyzers/config.go) identity — the bridge knows which instrument sent a message from the port it arrived on, not by inspecting HL7 headers.
 
 ## Supported analyzers
 
-| Analyzer | Manufacturer | Default port | Message profile | Sample fixture |
-|----------|--------------|--------------|-----------------|----------------|
-| **BS240E** | — | `5001` | Single `NM` result (e.g. glucose) | [`testdata/hl7/bs240e/glu.hl7`](testdata/hl7/bs240e/glu.hl7) |
-| **BC760** (BC-7M Series) | Mindray | `5002` | Full CBC + diff (`NM`, `ST`, `IS`) with BMP histogram/scattergram attachments (`ED`) | [`testdata/hl7/bc760/cbc.hl7`](testdata/hl7/bc760/cbc.hl7) |
+| Analyzer | Manufacturer | Default port | Capabilities | Sample fixtures |
+|----------|--------------|--------------|--------------|-----------------|
+| **BS240E** | Mindray | `5001` | Result upload (`ORU^R01`), order download (`QRY^Q02` → `QCK^Q02` + `DSR^Q03`) | [`glu.hl7`](testdata/hl7/bs240e/glu.hl7), [`query.hl7`](testdata/hl7/bs240e/query.hl7) |
+| **BC760** (BC-7M Series) | Mindray | `5002` | Result upload (`ORU^R01`) with CBC + BMP attachments | [`cbc.hl7`](testdata/hl7/bc760/cbc.hl7) |
 
 Multiple instruments of the same model can run as separate bridge instances on different ports (e.g. two BS240E analyzers on `:5001` and `:5003`), each with its own `analyzers.Config` for independent identity and processing rules.
 
-Both instruments send `ORU^R01` over MLLP and expect an `ACK^R01` with `MSA|AA|<messageControlId>` in return. The ACK echoes the inbound message control ID and swaps MSH sender/receiver fields ([`internal/hl7/ack.go`](internal/hl7/ack.go), [`internal/hl7/encode_msh.go`](internal/hl7/encode_msh.go)).
-
 ## Features
 
-- Configuration-based analyzer identity — one TCP listener per instrument ([`internal/bridge/manager.go`](internal/bridge/manager.go))
-- Per-analyzer mappers for type-specific normalization ([`internal/analyzers/mapper.go`](internal/analyzers/mapper.go))
-- HL7 v2.3.1 over MLLP (Minimal Lower Layer Protocol)
-- Inbound `ORU^R01` parsing for segments: **MSH**, **PID**, **OBR**, **OBX**, **MSA**
-- OBX value-type handling for numeric/text results and **ED** (encapsulated data) attachments
-- OBR sample ID resolution across analyzer-specific field layouts ([`OBR.SampleID()`](internal/hl7/helpers.go))
-- Automatic `ACK^R01` generation with sender/receiver swap
-- Concurrent per-connection handling ([`internal/server/server.go`](internal/server/server.go))
-- Built-in simulator for local testing ([`cmd/simulator`](cmd/simulator))
-- Reference HL7 captures for BS240E and BC760 ([`testdata/`](testdata/))
+- **Configuration-based analyzer identity** — one TCP listener per instrument ([`internal/bridge/manager.go`](internal/bridge/manager.go))
+- **HL7 message router** — dispatches by MSH-9 to typed handlers ([`internal/handlers/router.go`](internal/handlers/router.go))
+- **Result upload** — `ORU^R01` parse, normalize, log, `ACK^R01`
+- **Order download (BS240E)** — `QRY^Q02` → `QCK^Q02` + `DSR^Q03` with 29 DSP rows ([`internal/analyzers/bs240e/response.go`](internal/analyzers/bs240e/response.go))
+- **LIS business layer** — order lookup stub ([`internal/lis/service.go`](internal/lis/service.go)); PostgreSQL integration planned
+- HL7 v2.3.1 over MLLP
+- OBX value-type handling including **ED** (encapsulated data) attachments
+- OBR sample ID resolution across analyzer-specific field layouts
+- Per-analyzer mappers for type-specific normalization
+- Built-in simulator and reference HL7 captures ([`testdata/`](testdata/))
 - Zero external Go dependencies ([`go.mod`](go.mod))
 
 ## Architecture
@@ -36,17 +34,20 @@ sequenceDiagram
     participant BS240E as BS240E_port_5001
     participant BC760 as BC760_port_5002
     participant Mgr as bridge_Manager
-    participant LIS as LIS
+    participant LIS as lis_Service
 
     Mgr->>BS240E: TCP listener :5001
     Mgr->>BC760: TCP listener :5002
-    BS240E->>Mgr: MLLP ORU_R01
-    Mgr->>Mgr: Parse as BS240E config
-    Mgr->>BS240E: MLLP ACK_R01
-    BC760->>Mgr: MLLP ORU_R01
-    Mgr->>Mgr: Parse as BC760 config
-    Mgr->>BC760: MLLP ACK_R01
-    Note over Mgr,LIS: LIS integration not built yet
+
+    BS240E->>Mgr: QRY_Q02 barcode query
+    Mgr->>LIS: LookupBySampleID
+    LIS-->>Mgr: Order patient tests
+    Mgr->>BS240E: QCK_Q02 sample found
+    Mgr->>BS240E: DSR_Q03 order download
+    BS240E->>Mgr: ACK_Q03
+
+    BC760->>Mgr: ORU_R01 results
+    Mgr->>BC760: ACK_R01
 ```
 
 ### Project layout
@@ -54,35 +55,34 @@ sequenceDiagram
 ```
 lis-machine-bridge/
 ├── cmd/
-│   ├── bridge/              # Server entry point
+│   ├── bridge/              # Entry point — starts bridge.Manager
 │   └── simulator/           # Test client (BS240E glucose sample)
-├── testdata/
-│   └── hl7/
-│       ├── bs240e/          # BS240E glucose capture
-│       └── bc760/           # BC760 CBC + graph capture
+├── testdata/hl7/
+│   ├── bs240e/              # Glucose result + order query captures
+│   └── bc760/               # CBC + graph captures
 └── internal/
-    ├── bridge/              # Manager: starts one server per analyzer config
-    ├── analyzers/           # Config, types, per-analyzer mappers
-    ├── server/              # Per-analyzer TCP listener, connection loop, logging, ACK
+    ├── bridge/              # Manager: one server per analyzer config
+    ├── analyzers/           # Config, types, per-analyzer mappers + BS240E response builder
+    ├── handlers/            # Message router (ORU, QRY, ACK handlers)
+    ├── lis/                 # LIS business layer (order lookup)
+    ├── server/              # Per-analyzer TCP listener, logging, MLLP send
     ├── mllp/                # MLLP read/write framing
-    ├── hl7/                 # Parse, encode, segment models, ACK builder, ED parser
-    ├── service/
-    │   └── storage/         # File persistence helpers (not yet wired in)
+    ├── hl7/                 # Parse, encode, segment models
+    ├── service/storage/     # File persistence helpers (not yet wired in)
     └── simulator/           # Sample ORU payload and client
 ```
 
 | Package | Role |
 |---------|------|
-| [`cmd/bridge`](cmd/bridge) | Entry point — starts [`bridge.Manager`](internal/bridge/manager.go) |
-| [`cmd/simulator`](cmd/simulator) | Test client (sends BS240E glucose sample) |
-| [`internal/bridge`](internal/bridge) | Manager that owns one `server.Server` per analyzer config |
-| [`internal/analyzers`](internal/analyzers) | `Config`, analyzer types, mapper factory |
-| [`internal/server`](internal/server) | Per-analyzer TCP listener, connection loop, logging, ACK dispatch |
-| [`internal/mllp`](internal/mllp) | MLLP read/write framing |
-| [`internal/hl7`](internal/hl7) | Parse, encode, segment models, ACK builder, ED parser |
-| [`internal/service/storage`](internal/service/storage) | File persistence helpers (`SaveBMP`) |
-| [`internal/simulator`](internal/simulator) | Sample ORU payload and client |
-| [`testdata/hl7/`](testdata/hl7/) | Real analyzer message captures for manual testing |
+| [`cmd/bridge`](cmd/bridge) | Starts [`bridge.Manager`](internal/bridge/manager.go) with default analyzer configs |
+| [`internal/bridge`](internal/bridge) | Owns one `server.Server` per analyzer config |
+| [`internal/analyzers`](internal/analyzers) | `Config`, types, mapper factory |
+| [`internal/analyzers/bs240e`](internal/analyzers/bs240e) | BS240E query normalization and `QCK`/`DSR` response builder |
+| [`internal/handlers`](internal/handlers) | Routes by MSH-9 to result, query, and ack handlers |
+| [`internal/lis`](internal/lis) | Order lookup (stub returns test data until PostgreSQL is added) |
+| [`internal/server`](internal/server) | TCP listener, connection loop, logging |
+| [`internal/hl7`](internal/hl7) | HL7 parse, encode, segment models |
+| [`testdata/hl7/`](testdata/hl7/) | Real analyzer message captures |
 
 ### Analyzer identification
 
@@ -94,26 +94,71 @@ Each bridge instance is created from an [`analyzers.Config`](internal/analyzers/
 |-------|---------|
 | `ID` | Unique identifier (e.g. `bs240e-1`) |
 | `Name` | Display name for logging and auditing |
-| `Type` | Analyzer model (`BS240E`, `BC760`) — selects the mapper |
+| `Type` | Analyzer model (`BS240E`, `BC760`) — selects mapper and response builder |
 | `Address` | Bind address (empty = all interfaces) |
 | `Port` | Dedicated TCP port for this instrument |
 
-Default configs are defined in [`internal/analyzers/defaults.go`](internal/analyzers/defaults.go).
+Default configs: [`internal/analyzers/defaults.go`](internal/analyzers/defaults.go)
 
-### Message flow
+### Message routing
 
-1. [`bridge.Manager`](internal/bridge/manager.go) starts one [`server.Server`](internal/server/server.go) per `analyzers.Config`.
-2. Analyzer connects to its dedicated TCP port.
-3. Analyzer sends an MLLP-framed `ORU^R01` message.
-4. Server strips MLLP framing, parses HL7 segments, and runs the configured mapper.
-5. Server logs raw and parsed data with the analyzer name prefix.
-6. For each `OBX` segment, scalar values (`NM`, `ST`, `IS`, etc.) or `ED` attachments are extracted.
-7. Server builds an `ACK^R01` with `MSA|AA|<messageControlId>` and sends it back over MLLP.
-8. Connection stays open for additional messages until the analyzer disconnects.
+[`handlers.Router`](internal/handlers/router.go) inspects **MSH-9** (message type) and delegates:
+
+| MSH-9 | Handler | Response |
+|-------|---------|----------|
+| `ORU^R01` | [`ResultHandler`](internal/handlers/result.go) | `ACK^R01` |
+| `QRY^Q02` | [`QueryHandler`](internal/handlers/query.go) | BS240E: `QCK^Q02` + `DSR^Q03`; other: log only |
+| `ACK^Q03` | [`AckHandler`](internal/handlers/ack.go) | None (analyzer confirms order download) |
+| *(other)* | Logged as unsupported | No response |
+
+```mermaid
+flowchart TD
+    inbound[Inbound MLLP] --> parse[hl7.Parse]
+    parse --> router[handlers.Router]
+    router -->|ORU_R01| result[ResultHandler]
+    router -->|QRY_Q02| query[QueryHandler]
+    router -->|ACK_Q03| ack[AckHandler]
+    result --> ackR01[ACK_R01]
+    query --> lis[lis.Service.LookupBySampleID]
+    lis --> qck[BS240E QCK_Q02]
+    qck --> dsr[BS240E DSR_Q03 with DSP rows]
+    ack --> done[Log order complete]
+```
+
+### BS240E order download flow
+
+When the BS240E scans a barcode, it sends `QRY^Q02`. The bridge responds per the BS240E LIS interface manual:
+
+1. **Parse** — extract sample ID from QRD-8 (`WhoSubjectFilter`) or QRF-15 (`Barcode`)
+2. **Lookup** — [`lis.Service.LookupBySampleID`](internal/lis/service.go) returns patient demographics and ordered tests
+3. **QCK^Q02** — query acknowledgment (`QAK|SR|OK` if sample found, `NF` if not)
+4. **DSR^Q03** — order download with 29 `DSP` rows (patient, sample, test info) and `DSC||` terminator
+5. **ACK^Q03** — analyzer confirms receipt; bridge logs and does not reply
+
+Outbound MSH identity matches vendor format: `BS240|LABAPP|LABAPP_LIS`.
+
+**Key DSP rows** (sequence number = `DSP` set ID):
+
+| Set ID | Field | Example |
+|--------|-------|---------|
+| 3 | Patient name | `DEMIGOD` |
+| 21 | Bar code | `999999119R` |
+| 26 | Sample type | `Serum` |
+| 29 | Test ID | `Glu-G^^^` |
+
+Bar code (21) and test ID (29) are required per the BS240E protocol.
+
+### Message flow (results)
+
+1. Analyzer connects to its dedicated TCP port.
+2. Analyzer sends MLLP-framed `ORU^R01`.
+3. Server parses, normalizes via analyzer mapper, logs results.
+4. Server sends `ACK^R01` with `MSA|AA|<messageControlId>`.
+5. Connection stays open for additional messages.
 
 ## HL7 data model
 
-The central type is [`hl7.Message`](internal/hl7/message.go):
+Central type: [`hl7.Message`](internal/hl7/message.go)
 
 | Field | Segment | Purpose |
 |-------|---------|---------|
@@ -121,51 +166,30 @@ The central type is [`hl7.Message`](internal/hl7/message.go):
 | `Patient` | PID | Patient ID and name |
 | `Orders` | OBR | Placer/filler order numbers, specimen, collection time |
 | `Results` | OBX | Test code, value or attachment, units, flags |
-| `MSA` | MSA | Acknowledgment code (outbound ACK messages only) |
+| `Query` | QRD | Query definition — barcode in `WhoSubjectFilter` (field 8) |
+| `Filter` | QRF | Query filter — barcode fallback in `Barcode` (field 15) |
+| `MSA` | MSA | Acknowledgment code (outbound ACK messages) |
 
-Unknown segments (e.g. `PV1` in BC760 messages) are silently skipped by the dispatcher ([`internal/hl7/dispatcher.go`](internal/hl7/dispatcher.go)).
+Sample ID resolution: [`hl7.SampleIDFromQuery`](internal/hl7/query.go) checks QRD-8, then QRF-15, then QRF-5.
 
 ### OBR sample ID
-
-Analyzers place the sample identifier in different OBR fields. The bridge stores both and resolves via [`OBR.SampleID()`](internal/hl7/helpers.go):
 
 | Field | HL7 position | BS240E example | BC760 example |
 |-------|--------------|----------------|---------------|
 | `PlacerOrderNumber` | OBR-2 | `600037975R` | *(empty)* |
 | `FillerOrderNumber` | OBR-3 | `1` | `700025227` |
 
-`SampleID()` returns `PlacerOrderNumber` when present, otherwise `FillerOrderNumber`.
+[`OBR.SampleID()`](internal/hl7/helpers.go) returns placer when present, otherwise filler.
 
 ### OBX value types
 
-[`parseOBX`](internal/hl7/parser_segments.go) branches on `OBX-2` (value type):
-
 | Value type | Handling |
 |------------|----------|
-| `NM` | Numeric — value stored in `OBX.Value` |
-| `ST` | String — value stored in `OBX.Value` |
-| `TX` | Text — value stored in `OBX.Value` |
-| `FT` | Formatted text — value stored in `OBX.Value` |
-| `CE` | Coded element — value stored in `OBX.Value` |
-| `IS` | Coded value for status fields — value stored in `OBX.Value` (BC760 metadata OBX) |
-| `ED` | Encapsulated data — parsed into `OBX.Attachment` |
-| *(other)* | Treated as scalar — value stored in `OBX.Value` |
+| `NM`, `ST`, `TX`, `FT`, `CE`, `IS` | Scalar value in `OBX.Value` |
+| `ED` | Encapsulated data parsed into `OBX.Attachment` (base64-decoded) |
+| *(other)* | Treated as scalar |
 
-Named constants for `NM` through `ED` are in [`internal/hl7/constants.go`](internal/hl7/constants.go).
-
-### ED attachments
-
-For `ED` segments, [`parseED`](internal/hl7/parser_ed.go) splits `OBX-5` on `^` and base64-decodes the payload:
-
-| Component | Field | Maps to |
-|-----------|-------|---------|
-| 1 | Source application | `ED.SourceApplication` |
-| 2 | Type of data | `ED.Type` (e.g. `Image`) |
-| 3 | Data subtype | `ED.Subtype` (e.g. `BMP`) |
-| 4 | Encoding | `ED.Encoding` (e.g. `Base64`) |
-| 5 | Data | `ED.Data` (decoded bytes) |
-
-BC760 CBC messages include eight `ED` OBX segments at the end of the result set — WBC/RBC/PLT histograms, scattergrams, and diff plots. When an attachment is present, the server logger prints type, subtype, encoding, and byte size ([`internal/server/logger.go`](internal/server/logger.go)).
+BC760 CBC messages include eight `ED` OBX segments (WBC/RBC/PLT histograms and scattergrams).
 
 ## Prerequisites
 
@@ -179,23 +203,14 @@ Start the bridge (listens on `:5001` for BS240E and `:5002` for BC760):
 go run ./cmd/bridge
 ```
 
-In a second terminal, send the built-in BS240E glucose sample to port 5001:
+Send the built-in BS240E glucose sample:
 
 ```bash
-go run ./cmd/simulator
-# or explicitly:
-go run ./cmd/simulator -port 5001
+go run ./cmd/simulator              # default: localhost:5001
+go run ./cmd/simulator -port 5002   # BC760 listener
 ```
 
-To test against the BC760 listener, point the simulator or an MLLP client at port 5002:
-
-```bash
-go run ./cmd/simulator -port 5002
-```
-
-The bridge logs the connection, raw HL7 payload, parsed fields (message type, sample ID, test code/value/unit, attachment metadata when present), and the ACK it sends back.
-
-### Build binaries
+Build binaries:
 
 ```bash
 go build -o bridge ./cmd/bridge
@@ -204,53 +219,73 @@ go build -o simulator ./cmd/simulator
 
 ### Testing with captured messages
 
-The simulator sends the BS240E glucose message only. To test BC760 CBC messages (114+ OBX segments with BMP attachments), replay a fixture from [`testdata/hl7/`](testdata/hl7/) using any MLLP client pointed at `localhost:5002`.
+Replay fixtures from [`testdata/hl7/`](testdata/hl7/) using any MLLP client:
 
-Example fixture paths:
+| Fixture | Port | Description |
+|---------|------|-------------|
+| [`bs240e/glu.hl7`](testdata/hl7/bs240e/glu.hl7) | `5001` | Glucose result (`ORU^R01`) |
+| [`bs240e/query.hl7`](testdata/hl7/bs240e/query.hl7) | `5001` | Barcode query (`QRY^Q02`) for `999999119R` |
+| [`bc760/cbc.hl7`](testdata/hl7/bc760/cbc.hl7) | `5002` | Full CBC panel with BMP graphs |
 
-- [`testdata/hl7/bs240e/glu.hl7`](testdata/hl7/bs240e/glu.hl7) — single glucose result
-- [`testdata/hl7/bc760/cbc.hl7`](testdata/hl7/bc760/cbc.hl7) — full CBC panel with histogram/scattergram graphs
+Fixture files use `\n` line endings; MLLP framing (`0x0B` … `0x1C` `0x0D`) must be applied when sending over TCP.
 
-Fixture files use `\n` line endings; MLLP framing must be applied when sending over TCP.
+### Verifying BS240E order download
+
+1. Start the bridge and connect the BS240E to port `5001`
+2. Scan barcode `999999119R` (or any barcode — stub returns Glu-G for all)
+3. Bridge logs should show:
+   - `Requested Sample ID: 999999119R`
+   - `QCK^Q02` with `QAK|SR|OK`
+   - `DSR^Q03` with `DSP|29||Glu-G^^^|||`
+   - `ACK^Q03` received from analyzer (order download complete)
+
+Run unit tests for the BS240E response builder:
+
+```bash
+go test ./internal/analyzers/bs240e/ -v
+```
 
 ## Configuration
 
-Analyzer configs are defined in code today via [`analyzers.DefaultConfigs()`](internal/analyzers/defaults.go):
+Analyzer configs are defined in [`analyzers.DefaultConfigs()`](internal/analyzers/defaults.go):
 
 | ID | Name | Type | Port |
 |----|------|------|------|
 | `bs240e-1` | BS240E Chemistry | `BS240E` | `5001` |
 | `bc760-1` | BC760 Hematology | `BC760` | `5002` |
 
-To add another instrument, append a new `analyzers.Config` entry with a unique `ID` and `Port`, then restart the bridge. There is no external config file or environment variable support yet.
+To add another instrument, append a new `analyzers.Config` with a unique `ID` and `Port`, then restart the bridge.
 
 | Setting | Default | Location |
 |---------|---------|----------|
 | Analyzer configs | See table above | [`internal/analyzers/defaults.go`](internal/analyzers/defaults.go) |
-| Simulator host | `localhost` | [`cmd/simulator/main.go`](cmd/simulator/main.go) `-host` flag |
-| Simulator port | `5001` | [`cmd/simulator/main.go`](cmd/simulator/main.go) `-port` flag |
+| Simulator host | `localhost` | `-host` flag in [`cmd/simulator/main.go`](cmd/simulator/main.go) |
+| Simulator port | `5001` | `-port` flag in [`cmd/simulator/main.go`](cmd/simulator/main.go) |
+
+There is no external config file or environment variable support yet.
 
 ## Protocol reference
 
 | Aspect | Details |
 |--------|---------|
-| Transport | TCP + MLLP framing (start `0x0B`, end `0x1C` + `0x0D`) |
-| Inbound message | `ORU^R01` (HL7 2.3.1) |
-| Outbound message | `ACK^R01` with `MSA\|AA\|<messageControlId>` |
-| Parsed OBX fields | Test code, name, value, unit, reference range, flag, status, attachment |
-| ACK MSH | Swaps inbound sender/receiver; timestamp set to current time at encode |
+| Transport | TCP + MLLP (start `0x0B`, end `0x1C` + `0x0D`) |
+| Inbound | `ORU^R01`, `QRY^Q02`, `ACK^Q03` |
+| Outbound | `ACK^R01`, `QCK^Q02`, `DSR^Q03` |
+| BS240E LIS identity | `BS240\|LABAPP\|LABAPP_LIS` |
+| Character set | `ASCII` |
 
 ### Not supported
 
 - ASTM
 - HTTP/REST, gRPC, FHIR
-- Inbound orders (`ORM^O01`)
-- Error acknowledgments (`AE`/`AR` — constants exist but are not sent)
-- Segments beyond MSH, PID, OBR, OBX, MSA (e.g. `PV1` is ignored)
+- Inbound orders via `ORM^O01`
+- Error acknowledgments (`AE`/`AR`)
+- BC760 order download (`QRY^Q02`)
+- Segments beyond MSH, PID, OBR, OBX, QRD, QRF, MSA, ERR, QAK, DSP, DSC (e.g. `PV1` is ignored)
 
 ### Example messages
 
-**BS240E glucose** ([`testdata/hl7/bs240e/glu.hl7`](testdata/hl7/bs240e/glu.hl7)) — sample `600037975R`:
+**BS240E glucose result** ([`testdata/hl7/bs240e/glu.hl7`](testdata/hl7/bs240e/glu.hl7)):
 
 ```
 MSH|^~\&|||||20260528122129||ORU^R01|3|P|2.3.1
@@ -259,54 +294,69 @@ OBR|1|600037975R|1|^|N|20260528115302|20260528115240|20260528115240||1^1||||2026
 OBX|1|NM|Glu-G|Glucose (GOD-POD Method)|87.884670|mg/dL|-|N|||F||87.884670|20260528122129|||0||
 ```
 
-**BC760 CBC** ([`testdata/hl7/bc760/cbc.hl7`](testdata/hl7/bc760/cbc.hl7)) — sample `700025227`, excerpt:
+**BS240E order query** ([`testdata/hl7/bs240e/query.hl7`](testdata/hl7/bs240e/query.hl7)):
+
+```
+MSH|^~\&|||||20260701185824||QRY^Q02|1|P|2.3.1||||||ASCII|||
+QRD|20260701185824|R|D|3|||RD|999999119R|OTH|||T|
+QRF||||||RCT|COR|ALL||
+```
+
+**BS240E order response** (generated by bridge, excerpt):
+
+```
+MSH|^~\&|BS240|LABAPP|LABAPP_LIS||<ts>||QCK^Q02|P|2.3.1||||1||ASCII|||
+MSA|AA|1|Message accepted|||0|
+ERR|0|
+QAK|SR|OK|
+MSH|^~\&|BS240|LABAPP|LABAPP_LIS||<ts>||DSR^Q03|1|P|2.3.1||||||ASCII|||
+MSA|AA|1|Message accepted|||0|
+ERR|0|
+QAK|SR|OK|
+QRD|<ts>|R|D|3|||RD|999999119R|OTH|||T|
+QRF||||||RCT|COR|ALL||
+DSP|3||DEMIGOD|||
+DSP|21||999999119R|||
+DSP|26||Serum|||
+DSP|29||Glu-G^^^|||
+DSC||
+```
+
+**BC760 CBC** ([`testdata/hl7/bc760/cbc.hl7`](testdata/hl7/bc760/cbc.hl7)), excerpt:
 
 ```
 MSH|^~\&|LabXpert|Mindray|||20260619180745||ORU^R01|5335|P|2.3.1||||||UNICODE
-PID|1||^^^^MR
 OBR|1||700025227|00001^Automated Count^99MRC|||20260619173101|||||||||||||||||HM|NotValidated|||||||User
 OBX|11|NM|6690-2^WBC^LN||8.84|10*3/uL|4.00-10.00|N|||F
-OBX|115|ED|15008^WBC Histogram. BMP^99MRC||^Image^BMP^Base64^<base64-encoded-bmp-data>
-```
-
-An `ED`-type OBX for a BMP attachment follows this pattern:
-
-```
-OBX|2|ED|Chart||^Image^BMP^Base64^<base64-encoded-bmp-data>
+OBX|115|ED|15008^WBC Histogram. BMP^99MRC||^Image^BMP^Base64^<base64-data>
 ```
 
 ## Service layer
 
-[`internal/service/storage`](internal/service/storage) holds persistence helpers that are not yet called from the message handler:
+| Package | Status |
+|---------|--------|
+| [`internal/lis`](internal/lis) | Order lookup stub — returns test patient + `Glu-G^^^` for any barcode |
+| [`internal/service/storage`](internal/service/storage) | `SaveBMP` helper — not yet wired into result handler |
 
-- [`SaveBMP`](internal/service/storage/image.go) — writes decoded attachment bytes to a file on disk
-
-The handler still has commented stubs for the full persistence pipeline ([`internal/server/handler.go`](internal/server/handler.go)):
-
-```go
-// s.saveRawMessage(msg)
-// s.storeResults(msg)
-// s.audit(msg)
-```
+Result persistence stubs in [`internal/server/handler.go`](internal/server/handler.go) (`saveRawMessage`, `storeResults`, `audit`) are not yet implemented.
 
 ## Roadmap
 
-- Forward results to a LIS (`storeResults`, `saveRawMessage`, `audit` in handler)
-- Wire `SaveBMP` into the handler for `ED` attachments
+- PostgreSQL integration in [`lis.Service`](internal/lis/service.go) for real patient/order lookup
+- Forward `ORU^R01` results to a LIS backend
+- Persist BMP attachments via [`SaveBMP`](internal/service/storage/image.go)
 - External config file (YAML/JSON) for analyzer definitions
-- Simulator support for replaying `testdata/` fixtures (BC760 CBC)
-- Simulator ACK verification (`receive()` exists but is not called)
-- Parse additional segments (`PV1`) and OBR test code fields
-- Automated tests, Docker, and CI
+- Simulator fixture replay for `query.hl7` and `cbc.hl7`
+- BC760 bidirectional support if required
+- Docker and CI
 
 ## Development
 
-Verify the project compiles:
-
 ```bash
 go build ./...
+go test ./...
 ```
 
 Module path: `github.com/iammessier/lis-machine-bridge`
 
-The project uses only the Go standard library — no `go mod download` step is needed beyond installing the Go toolchain.
+The project uses only the Go standard library.

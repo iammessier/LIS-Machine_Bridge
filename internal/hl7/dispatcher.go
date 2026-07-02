@@ -23,6 +23,12 @@ func dispatch(msg *Message, fields []string) {
 	case SegmentMSA:
 		msg.MSA = parseMSA(fields)
 
+	case SegmentQRD:
+		msg.Query = parseQRD(fields)
+
+	case SegmentQRF:
+		msg.Filter = parseQRF(fields)
+
 	}
 
 }

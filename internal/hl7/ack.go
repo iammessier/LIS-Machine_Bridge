@@ -1,6 +1,10 @@
 package hl7
 
 func BuildACK(msg *Message) *Message {
+	return BuildACKFor(msg, AckMessageType(msg.Header.MessageType))
+}
+
+func BuildACKFor(msg *Message, ackType string) *Message {
 
 	return &Message{
 		Header: MSH{
@@ -13,7 +17,7 @@ func BuildACK(msg *Message) *Message {
 
 			ProcessingID: msg.Header.ProcessingID,
 			Version:      msg.Header.Version,
-			MessageType:  MessageTypeACK,
+			MessageType:  ackType,
 			MessageID:    msg.Header.MessageID,
 		},
 

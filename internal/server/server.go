@@ -7,23 +7,46 @@ import (
 	"net"
 
 	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
+	"github.com/iammessier/lis-machine-bridge/internal/handlers"
+	"github.com/iammessier/lis-machine-bridge/internal/lis"
 )
 
 type Server struct {
 	config   analyzers.Config
 	mapper   analyzers.Mapper
+	lis      *lis.Service
+	router   *handlers.Router
 	listener net.Listener
 }
 
 func New(cfg analyzers.Config) *Server {
-	return &Server{
+	s := &Server{
 		config: cfg,
 		mapper: analyzers.MapperFor(cfg.Type),
+		lis:    lis.NewService(),
 	}
+	s.router = handlers.NewRouter(s)
+	return s
+}
+
+func (s *Server) Prefix() string {
+	return fmt.Sprintf("[%s]", s.config.Name)
 }
 
 func (s *Server) prefix() string {
-	return fmt.Sprintf("[%s]", s.config.Name)
+	return s.Prefix()
+}
+
+func (s *Server) Config() analyzers.Config {
+	return s.config
+}
+
+func (s *Server) Mapper() analyzers.Mapper {
+	return s.mapper
+}
+
+func (s *Server) LIS() *lis.Service {
+	return s.lis
 }
 
 func (s *Server) Start() error {
