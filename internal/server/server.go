@@ -19,11 +19,11 @@ type Server struct {
 	listener net.Listener
 }
 
-func New(cfg analyzers.Config) *Server {
+func New(cfg analyzers.Config, lisSvc *lis.Service) *Server {
 	s := &Server{
 		config: cfg,
 		mapper: analyzers.MapperFor(cfg.Type),
-		lis:    lis.NewService(),
+		lis:    lisSvc,
 	}
 	s.router = handlers.NewRouter(s)
 	return s

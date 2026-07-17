@@ -48,7 +48,7 @@ func TestBuildDSRForGluG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	order, err := lis.NewService().LookupBySampleID("999999119P")
+	order, err := lis.NewService(nil).LookupBySampleID("999999119P")
 	if err != nil {
 		t.Fatal(err)
 	}

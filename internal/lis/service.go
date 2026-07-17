@@ -1,6 +1,10 @@
 package lis
 
-import "log"
+import (
+	"log"
+
+	"github.com/iammessier/lis-machine-bridge/internal/store"
+)
 
 // Order holds patient demographics and test orders retrieved from the LIS.
 type Order struct {
@@ -19,10 +23,12 @@ type Order struct {
 }
 
 // Service provides LIS business operations for the bridge.
-type Service struct{}
+type Service struct {
+	store *store.Store
+}
 
-func NewService() *Service {
-	return &Service{}
+func NewService(st *store.Store) *Service {
+	return &Service{store: st}
 }
 
 // LookupBySampleID retrieves order information for the requested sample.

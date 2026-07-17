@@ -5,21 +5,23 @@ import (
 	"log"
 
 	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
+	"github.com/iammessier/lis-machine-bridge/internal/lis"
 	"github.com/iammessier/lis-machine-bridge/internal/server"
 )
 
 type Manager struct {
 	configs []analyzers.Config
+	lis     *lis.Service
 	servers []*server.Server
 }
 
-func NewManager(configs []analyzers.Config) *Manager {
-	return &Manager{configs: configs}
+func NewManager(configs []analyzers.Config, lisSvc *lis.Service) *Manager {
+	return &Manager{configs: configs, lis: lisSvc}
 }
 
 func (m *Manager) Run(ctx context.Context) error {
 	for _, cfg := range m.configs {
-		srv := server.New(cfg)
+		srv := server.New(cfg, m.lis)
 		m.servers = append(m.servers, srv)
 
 		go func(s *server.Server, c analyzers.Config) {
