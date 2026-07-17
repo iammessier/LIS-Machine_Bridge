@@ -19,7 +19,7 @@ Multiple instruments of the same model can run as separate bridge instances on d
 - **HL7 message router** — dispatches by MSH-9 to typed handlers ([`internal/handlers/router.go`](internal/handlers/router.go))
 - **Result upload** — `ORU^R01` parse, normalize, log, `ACK^R01`
 - **Order download (BS240E)** — `QRY^Q02` → `QCK^Q02` + `DSR^Q03` with 29 DSP rows ([`internal/analyzers/bs240e/response.go`](internal/analyzers/bs240e/response.go))
-- **LIS business layer** — order lookup stub ([`internal/lis/service.go`](internal/lis/service.go)); PostgreSQL integration planned
+- **LIS business layer** — order lookup stub ([`internal/lis/service.go`](internal/lis/service.go)); PostgreSQL integration planned — see **[LIS Integration Plan](docs/LIS_INTEGRATION.md)** for full architecture, diagrams, SQL, and checklist
 - HL7 v2.3.1 over MLLP
 - OBX value-type handling including **ED** (encapsulated data) attachments
 - OBR sample ID resolution across analyzer-specific field layouts
@@ -340,9 +340,13 @@ OBX|115|ED|15008^WBC Histogram. BMP^99MRC||^Image^BMP^Base64^<base64-data>
 
 Result persistence stubs in [`internal/server/handler.go`](internal/server/handler.go) (`saveRawMessage`, `storeResults`, `audit`) are not yet implemented.
 
+## LIS database integration
+
+Full integration spec (diagrams, table map, SQL, phased checklist): **[docs/LIS_INTEGRATION.md](docs/LIS_INTEGRATION.md)**
+
 ## Roadmap
 
-- PostgreSQL integration in [`lis.Service`](internal/lis/service.go) for real patient/order lookup
+- PostgreSQL integration in [`lis.Service`](internal/lis/service.go) — follow [docs/LIS_INTEGRATION.md](docs/LIS_INTEGRATION.md)
 - Forward `ORU^R01` results to a LIS backend
 - Persist BMP attachments via [`SaveBMP`](internal/service/storage/image.go)
 - External config file (YAML/JSON) for analyzer definitions
