@@ -1,4 +1,5 @@
 package storage
+
 import "os"
 
 func SaveBMP(filename string, data []byte) error {

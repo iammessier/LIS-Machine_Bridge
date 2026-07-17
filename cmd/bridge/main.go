@@ -15,6 +15,23 @@ import (
 	"github.com/iammessier/lis-machine-bridge/internal/store"
 )
 
+func applyInstanceIDs(configs []analyzers.Config, cfg config.Config) []analyzers.Config {
+	out := make([]analyzers.Config, len(configs))
+	copy(out, configs)
+
+	for i := range out {
+		switch out[i].Type {
+		case analyzers.BS240E:
+			out[i].InstanceID = cfg.BS240EInstanceID
+
+		case analyzers.BC760:
+			out[i].InstanceID = cfg.BC760InstanceID
+		}
+
+	}
+	return out
+}
+
 func main() {
 	log.Println("Starting LIS Machine Bridge...")
 
@@ -35,7 +52,15 @@ func main() {
 	st := store.New(pool)
 	lisSvc := lis.NewService(st)
 
-	mgr := bridge.NewManager(analyzers.DefaultConfigs(), lisSvc)
+	configs := applyInstanceIDs(analyzers.DefaultConfigs(), cfg)
+
+	for _, c := range configs {
+		if c.InstanceID == 0 {
+			log.Fatalf("instance Id not set for %s (check BRIDGE_*INSTANCE_ID env vars)", c.Name)
+		}
+	}
+
+	mgr := bridge.NewManager(configs, lisSvc, st)
 	if err := mgr.Run(ctx); err != nil {
 		log.Fatal(err)
 	}

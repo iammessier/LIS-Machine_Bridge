@@ -35,7 +35,7 @@ const (
 // PID Fields
 // ----------------------------
 const (
-	PIDSetID    = 1
+	PIDSetID     = 1
 	PIDPatientID = 3
 	PIDName      = 5
 )
@@ -44,13 +44,13 @@ const (
 // OBR Fields
 // ----------------------------
 const (
-	OBRSetID          = 1
-	OBRPlacerOrderNumber       = 2
-	OBRFillerOrderNumber       = 3
-	OBRUniversalID    = 4
-	OBRObservationTime = 7
-	OBRCollectionTime = 14
-	OBRSpecimen       = 15
+	OBRSetID             = 1
+	OBRPlacerOrderNumber = 2
+	OBRFillerOrderNumber = 3
+	OBRUniversalID       = 4
+	OBRObservationTime   = 7
+	OBRCollectionTime    = 14
+	OBRSpecimen          = 15
 )
 
 // ----------------------------
@@ -108,10 +108,10 @@ const (
 // HL7 Message Types
 // ----------------------------
 const (
-	MessageTypeORU = "ORU^R01"
-	MessageTypeACK = "ACK^R01"
-	MessageTypeQRY = "QRY^Q02"
-	MessageTypeQCK = "QCK^Q02"
+	MessageTypeORU  = "ORU^R01"
+	MessageTypeACK  = "ACK^R01"
+	MessageTypeQRY  = "QRY^Q02"
+	MessageTypeQCK  = "QCK^Q02"
 	MessageTypeACKQ = "ACK^Q03"
 	MessageTypeDSR  = "DSR^Q03"
 )

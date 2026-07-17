@@ -9,21 +9,24 @@ import (
 	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
 	"github.com/iammessier/lis-machine-bridge/internal/handlers"
 	"github.com/iammessier/lis-machine-bridge/internal/lis"
+	"github.com/iammessier/lis-machine-bridge/internal/store"
 )
 
 type Server struct {
 	config   analyzers.Config
 	mapper   analyzers.Mapper
 	lis      *lis.Service
+	store    *store.Store
 	router   *handlers.Router
 	listener net.Listener
 }
 
-func New(cfg analyzers.Config, lisSvc *lis.Service) *Server {
+func New(cfg analyzers.Config, lisSvc *lis.Service, st *store.Store) *Server {
 	s := &Server{
 		config: cfg,
 		mapper: analyzers.MapperFor(cfg.Type),
 		lis:    lisSvc,
+		store:  st,
 	}
 	s.router = handlers.NewRouter(s)
 	return s

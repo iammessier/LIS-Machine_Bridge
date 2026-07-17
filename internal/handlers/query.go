@@ -14,7 +14,7 @@ type QueryHandler struct {
 	host Host
 }
 
-func (h *QueryHandler) Handle(conn net.Conn, msg *hl7.Message, raw []byte) error {
+func (h *QueryHandler) Handle(conn net.Conn, msg *hl7.Message, raw []byte, connectionID int64) error {
 	if h.host.Config().Type == analyzers.BS240E {
 		bs240e.NormalizeQuery(msg)
 	}

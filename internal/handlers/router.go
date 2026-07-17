@@ -23,14 +23,14 @@ func NewRouter(host Host) *Router {
 	}
 }
 
-func (r *Router) Handle(conn net.Conn, msg *hl7.Message, raw []byte) error {
+func (r *Router) Handle(conn net.Conn, msg *hl7.Message, raw []byte, connectionID int64) error {
 	switch msg.Header.MessageType {
 	case hl7.MessageTypeORU:
-		return r.result.Handle(conn, msg)
+		return r.result.Handle(conn, msg, connectionID)
 	case hl7.MessageTypeQRY:
-		return r.query.Handle(conn, msg, raw)
+		return r.query.Handle(conn, msg, raw, connectionID)
 	case hl7.MessageTypeACKQ:
-		return r.ack.Handle(conn, msg)
+		return r.ack.Handle(conn, msg, connectionID)
 	default:
 		log.Printf("%s unsupported message type: %s", r.host.Prefix(), msg.Header.MessageType)
 		return nil
