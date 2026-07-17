@@ -1,6 +1,5 @@
 package hl7
 
-
 type MSH struct {
 	EncodingCharacters string
 
@@ -25,28 +24,27 @@ type PID struct {
 }
 
 type OBR struct {
-	SetID      string
+	SetID             string
 	PlacerOrderNumber string
 	FillerOrderNumber string
-	TestCode string
-	TestName string
-	Specimen   string
-	CollectionTime string
+	TestCode          string
+	TestName          string
+	Specimen          string
+	CollectionTime    string
 }
 
 type OBX struct {
-	SetID      string
-	ValueType  string
-	TestCode   string
-	TestName   string
-	Value     string
-	Unit       string
+	SetID          string
+	ValueType      string
+	TestCode       string
+	TestName       string
+	Value          string
+	Unit           string
 	ReferenceRange string
-	Flag       string
-	Status     string
-	ResultTime string
-	Attachment *ED
-
+	Flag           string
+	Status         string
+	ResultTime     string
+	Attachment     *ED
 }
 
 type MSA struct {
@@ -55,14 +53,14 @@ type MSA struct {
 }
 
 type QRD struct {
-	QueryDateTime            string
-	QueryFormatCode          string
-	QueryPriority            string
-	QueryID                  string
-	QuantityLimitedRequest   string
-	WhoSubjectFilter         string
-	WhatSubjectFilter        string
-	WhatDepartmentDataCode   string
+	QueryDateTime          string
+	QueryFormatCode        string
+	QueryPriority          string
+	QueryID                string
+	QuantityLimitedRequest string
+	WhoSubjectFilter       string
+	WhatSubjectFilter      string
+	WhatDepartmentDataCode string
 }
 
 type QRF struct {

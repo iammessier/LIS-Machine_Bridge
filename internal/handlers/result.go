@@ -11,7 +11,7 @@ type ResultHandler struct {
 	host Host
 }
 
-func (h *ResultHandler) Handle(conn net.Conn, msg *hl7.Message) error {
+func (h *ResultHandler) Handle(conn net.Conn, msg *hl7.Message, connectionID int64) error {
 	if err := h.host.Mapper().Normalize(msg); err != nil {
 		log.Printf("%s normalize error: %v", h.host.Prefix(), err)
 		return err

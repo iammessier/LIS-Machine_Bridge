@@ -32,11 +32,11 @@ func parsePID(f []string) PID {
 func parseOBR(f []string) OBR {
 
 	return OBR{
-		SetID:          field(f, OBRSetID),
+		SetID:             field(f, OBRSetID),
 		PlacerOrderNumber: field(f, OBRPlacerOrderNumber),
 		FillerOrderNumber: field(f, OBRFillerOrderNumber),
-		CollectionTime: field(f, OBRCollectionTime),
-		Specimen:       field(f, OBRSpecimen),
+		CollectionTime:    field(f, OBRCollectionTime),
+		Specimen:          field(f, OBRSpecimen),
 	}
 }
 

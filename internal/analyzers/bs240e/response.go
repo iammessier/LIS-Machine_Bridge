@@ -12,8 +12,8 @@ const (
 	qakFound    = "OK"
 	qakNotFound = "NF"
 
-	sendingApp = "BS240"
-	sendingFac = "LABAPP"
+	sendingApp   = "BS240"
+	sendingFac   = "LABAPP"
 	receivingApp = "LABAPP_LIS"
 )
 
