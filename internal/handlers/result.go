@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"log"
 	"net"
 
@@ -19,10 +20,13 @@ func (h *ResultHandler) Handle(conn net.Conn, msg *hl7.Message, connectionID int
 
 	h.host.LogMessage(msg)
 
-	if err := h.host.SendACK(conn, msg); err != nil {
-		log.Printf("%s ack error: %v", h.host.Prefix(), err)
-		return err
+	ctx := context.Background()
+	instanceID := h.host.Config().InstanceID
+	_, _, err := h.host.LIS().IngestORU(ctx, instanceID, connectionID, msg)
+	if err != nil {
+		log.Printf("%s ingest ORU error: %v", h.host.Prefix(), err)
+		// still ACK below — instruments must not hang
 	}
 
-	return nil
+	return h.host.SendACK(conn, msg)
 }
