@@ -3,6 +3,7 @@ package handlers
 import (
 	"log"
 	"net"
+	"context"
 
 	"github.com/iammessier/lis-machine-bridge/internal/analyzers"
 	"github.com/iammessier/lis-machine-bridge/internal/analyzers/bs240e"
@@ -21,13 +22,16 @@ func (h *QueryHandler) Handle(conn net.Conn, msg *hl7.Message, raw []byte, conne
 
 	sampleID := hl7.SampleIDFromQuery(msg)
 	h.host.LogQuery(msg, sampleID)
+	ctx := context.Background()
+	instanceID := h.host.Config().InstanceID	
 
 	if sampleID == "" {
 		log.Printf("%s query missing sample ID", h.host.Prefix())
 		return h.host.SendACK(conn, msg)
 	}
 
-	order, err := h.host.LIS().LookupBySampleID(sampleID)
+
+	order, err := h.host.LIS().LookupBySampleID(ctx, instanceID, sampleID)
 	if err != nil {
 		log.Printf("%s lis lookup error: %v", h.host.Prefix(), err)
 		return err

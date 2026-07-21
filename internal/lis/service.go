@@ -6,6 +6,8 @@ import (
 	"github.com/iammessier/lis-machine-bridge/internal/store"
 	"log"
 	"time"
+	"strings"
+	"encoding/json"
 )
 
 // Order holds patient demographics and test orders retrieved from the LIS.
@@ -34,27 +36,22 @@ func NewService(st *store.Store) *Service {
 }
 
 // LookupBySampleID retrieves order information for the requested sample.
-func (s *Service) LookupBySampleID(sampleID string) (*Order, error) {
-	log.Printf("LIS lookup requested for sample ID: %s", sampleID)
+func (s *Service) LookupBySampleID(ctx context.Context, instanceID int, barcode string) (*Order, error) {
+	log.Printf("LIS lookup requested for sample ID: %s (instance=%d)", barcode, instanceID)
 
-	if sampleID == "" {
+	if barcode == "" {
 		return nil, nil
 	}
 
-	return &Order{
-		SampleID:       sampleID,
-		PatientName:    "DEMIGOD",
-		Sex:            "M",
-		PatientType:    "outpatient",
-		PaymentType:    "own",
-		SampleType:     "Serum",
-		SampleDisk:     "1",
-		SamplePosition: "1",
-		SampleNumber:   "1",
-		Dilution:       "1",
-		STAT:           "N",
-		Tests:          []string{"Glu-G^^^"},
-	}, nil
+	row, err := s.store.LookupBySampleID(ctx, instanceID, barcode)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, nil
+	}
+
+	return rowToOrder(row)
 }
 
 func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID int64, msg *hl7.Message) (int64, bool, error) {
@@ -114,4 +111,71 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		return messageID, false, err
 	}
 	return messageID, false, nil
+}
+
+func mapVisitType(vt string) string {
+	switch strings.ToUpper(vt) {
+	case "OPD":
+		return "outpatient"
+	case "IPD":
+		return "inpatient"
+	default:
+		return "outpatient"
+	}
+}
+
+func mapSTAT(priority string) string {
+	if strings.EqualFold(priority, "stat") {
+		return "Y"
+	}
+	return "N"
+}
+
+func mapSex(g string) string {
+	switch strings.ToUpper(g) {
+	case "M", "F", "O":
+		return strings.ToUpper(g)
+	default:
+		return "O"
+	}
+}
+
+func formatBS240ETests(codes []string) []string {
+	out := make([]string, 0, len(codes))
+	for _, c := range codes {
+		if strings.HasSuffix(c, "^^^") {
+			out = append(out, c)
+		} else {
+			out = append(out, c+"^^^")
+		}
+	}
+	return out
+}
+
+func rowToOrder(row *store.OrderRow) (*Order, error) {
+	var codes []string
+	if len(row.AnalyzerTests) > 0 {
+		if err := json.Unmarshal(row.AnalyzerTests, &codes); err != nil {
+			return nil, err
+		}
+	}
+	tests := formatBS240ETests(codes)
+	if len(tests) == 0 {
+		return nil, nil // no mapped tests for this instrument → treat as not found
+	}
+
+	return &Order{
+		SampleID:       row.Barcode,
+		PatientName:    row.PatientName,
+		Sex:            mapSex(row.Sex),
+		PatientType:    mapVisitType(row.VisitType),
+		PaymentType:    "own",
+		SampleType:     row.SampleType,
+		SampleDisk:     "1",
+		SamplePosition: "1",
+		SampleNumber:   "1",
+		Dilution:       "1",
+		STAT:           mapSTAT(row.Priority),
+		Tests:          tests,
+	}, nil
 }

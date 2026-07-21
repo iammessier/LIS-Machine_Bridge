@@ -48,7 +48,20 @@ func TestBuildDSRForGluG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	order, err := lis.NewService(nil).LookupBySampleID("999999119P")
+	order := &lis.Order{
+		SampleID:       "999999119P",
+		PatientName:    "DEMIGOD",
+		Sex:            "M",
+		PatientType:    "outpatient",
+		PaymentType:    "own",
+		SampleType:     "Serum",
+		SampleDisk:     "1",
+		SamplePosition: "1",
+		SampleNumber:   "1",
+		Dilution:       "1",
+		STAT:           "N",
+		Tests:          []string{"Glu-G^^^"},
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
