@@ -62,6 +62,9 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		instrumentRunID = msg.Orders[0].FillerOrderNumber
 	}
 
+	log.Printf("IngestORU START instance=%d conn=%d barcode=%q results=%d",
+		instanceID, connectionID, barcode, len(msg.Results))
+
 	sampleID, err := s.store.ResolvePatientSampleID(ctx, barcode)
 	if err != nil {
 		return 0, false, err
@@ -81,6 +84,7 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		msg.Header.MessageID, msg.Header.MessageType,
 		barcode, sampleIDPtr, parsed,
 	)
+	log.Printf("IngestORU RecordInbound id=%d already=%v err=%v", messageID, already, err)
 	if err != nil {
 		return 0, false, err
 	}
@@ -98,6 +102,7 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 			r.TestCode, r.Value, r.Flag, r.Unit, r.Status,
 			instrumentRunID, received,
 		)
+		log.Printf("IngestORU write %s ok=%v err=%v", r.TestCode, ok, err)
 		if err != nil {
 			log.Printf("write_analyzer_result error: %v", err)
 			continue
