@@ -105,3 +105,47 @@ func (s *Store) LookupBySampleID(ctx context.Context, instanceID int, barcode st
 	}
 	return &row, nil
 }
+
+func (s *Store) RecordOutbound(ctx context.Context, instanceID int, connectionID int64, messageControlID, messageType, barcode string, PatientSampleID *int, parsedJSON []byte) (int64, error) {
+	const q = `
+	INSERT INTO analyzer_messages(
+	instance_id, connection_id, direction, message_type, message_control_id, barcode, patient_sample_id, parsed_json,status)
+	VALUes ($1,$2,'OUT',$3,$4,$5,$6,$7::jsonb,'processed') returning message_id`
+
+	var id int64
+	err := s.pool.QueryRow(ctx, q, instanceID, connectionID, messageType, messageControlID, barcode, PatientSampleID, parsedJSON).Scan(&id)
+	return id, err
+}
+
+func (s *Store) CreatePendingOrder(ctx context.Context, patientSampleID, instanceID int) (int64, error) {
+	const q = `
+		INSERT INTO analyzer_orders (patient_sample_id, instance_id, status)
+		VALUES ($1, $2, 'pending')
+		RETURNING order_id`
+	var id int64
+	err := s.pool.QueryRow(ctx, q, patientSampleID, instanceID).Scan(&id)
+	return id, err
+}
+
+func (s *Store) MarkOrderSent(ctx context.Context, orderID, messageID int64) error {
+	const q = `
+		UPDATE analyzer_orders
+		SET status = 'sent', sent_at = NOW(), message_id = $2
+		WHERE order_id = $1`
+	_, err := s.pool.Exec(ctx, q, orderID, messageID)
+	return err
+}
+
+func (s *Store) AcknowledgeOrder(ctx context.Context, instanceID int, messageControlID string) error {
+	const q = `
+		UPDATE analyzer_orders ao
+		SET status = 'acknowledged', acknowledged_at = NOW()
+		FROM analyzer_messages am
+		WHERE ao.message_id = am.message_id
+		  AND ao.instance_id = $1
+		  AND am.direction = 'OUT'
+		  AND am.message_control_id = $2
+		  AND ao.status = 'sent'`
+	_, err := s.pool.Exec(ctx, q, instanceID, messageControlID)
+	return err
+}

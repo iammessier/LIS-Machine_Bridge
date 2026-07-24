@@ -12,6 +12,7 @@ import (
 
 // Order holds patient demographics and test orders retrieved from the LIS.
 type Order struct {
+	PatientSampleID int
 	SampleID       string
 	PatientName    string
 	Sex            string
@@ -170,6 +171,7 @@ func rowToOrder(row *store.OrderRow) (*Order, error) {
 	}
 
 	return &Order{
+		PatientSampleID: row.PatientSampleID,
 		SampleID:       row.Barcode,
 		PatientName:    row.PatientName,
 		Sex:            mapSex(row.Sex),
@@ -183,4 +185,49 @@ func rowToOrder(row *store.OrderRow) (*Order, error) {
 		STAT:           mapSTAT(row.Priority),
 		Tests:          tests,
 	}, nil
+}
+
+func (s *Service) RecordOrderDownload(
+	ctx context.Context,
+	instanceID int,
+	connectionID int64,
+	order *Order,
+	messageControlID string,
+) (orderID int64, messageID int64, err error) {
+	if order == nil || order.PatientSampleID == 0 {
+		return 0, 0, nil
+	}
+
+	sampleID := order.PatientSampleID
+	parsed, _ := json.Marshal(map[string]any{
+		"message_type":       "DSR^Q03",
+		"message_control_id": messageControlID,
+		"barcode":            order.SampleID,
+		"tests":              order.Tests,
+	})
+
+	messageID, err = s.store.RecordOutbound(ctx,
+		instanceID, connectionID,
+		messageControlID, "DSR^Q03", order.SampleID,
+		&sampleID, parsed,
+	)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	orderID, err = s.store.CreatePendingOrder(ctx, order.PatientSampleID, instanceID)
+	if err != nil {
+		return 0, messageID, err
+	}
+	if err := s.store.MarkOrderSent(ctx, orderID, messageID); err != nil {
+		return orderID, messageID, err
+	}
+	log.Printf("order download tracked order_id=%d message_id=%d barcode=%s",
+		orderID, messageID, order.SampleID)
+	return orderID, messageID, nil
+}
+
+func (s *Service) AcknowledgeOrderDownload(ctx context.Context, instanceID int, messageControlID string) error {
+	log.Printf("ACK^Q03 acknowledge instance=%d control_id=%s", instanceID, messageControlID)
+	return s.store.AcknowledgeOrder(ctx, instanceID, messageControlID)
 }
