@@ -2,38 +2,43 @@ package lis
 
 import (
 	"context"
-	"github.com/iammessier/lis-machine-bridge/internal/hl7"
-	"github.com/iammessier/lis-machine-bridge/internal/store"
-	"log"
-	"time"
-	"strings"
 	"encoding/json"
+	"fmt"
+	"log"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/iammessier/lis-machine-bridge/internal/hl7"
+	"github.com/iammessier/lis-machine-bridge/internal/service/storage"
+	"github.com/iammessier/lis-machine-bridge/internal/store"
 )
 
 // Order holds patient demographics and test orders retrieved from the LIS.
 type Order struct {
 	PatientSampleID int
-	SampleID       string
-	PatientName    string
-	Sex            string
-	PatientType    string
-	PaymentType    string
-	SampleType     string
-	SampleDisk     string
-	SamplePosition string
-	SampleNumber   string
-	Dilution       string
-	STAT           string
-	Tests          []string
+	SampleID        string
+	PatientName     string
+	Sex             string
+	PatientType     string
+	PaymentType     string
+	SampleType      string
+	SampleDisk      string
+	SamplePosition  string
+	SampleNumber    string
+	Dilution        string
+	STAT            string
+	Tests           []string
 }
 
 // Service provides LIS business operations for the bridge.
 type Service struct {
-	store *store.Store
+	store          *store.Store
+	attachmentsDir string
 }
 
-func NewService(st *store.Store) *Service {
-	return &Service{store: st}
+func NewService(st *store.Store, attachmentsDir string) *Service {
+	return &Service{store: st, attachmentsDir: attachmentsDir}
 }
 
 // LookupBySampleID retrieves order information for the requested sample.
@@ -93,17 +98,24 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		return messageID, true, nil
 	}
 
+	var attachments []hl7.OBX
+
 	for _, r := range msg.Results {
 		if r.Status != "F" && r.Status != "C" {
 			continue
 		}
-		received := time.Now().UTC() // or parse r.ResultTime if present
+		if r.ValueType == hl7.ValueTypeED {
+			attachments = append(attachments, r)
+			continue
+		}
+		received := time.Now().UTC()
+		analyzerCode := hl7.AnalyzerCode(r.TestCode)
 		ok, err := s.store.WriteAnalyzerResult(ctx,
 			instanceID, messageID, barcode,
-			r.TestCode, r.Value, r.Flag, r.Unit, r.Status,
+			analyzerCode, r.Value, r.Flag, r.Unit, r.Status,
 			instrumentRunID, received,
 		)
-		log.Printf("IngestORU write %s ok=%v err=%v", r.TestCode, ok, err)
+		log.Printf("IngestORU write %s (%s) ok=%v err=%v", analyzerCode, r.TestCode, ok, err)
 		if err != nil {
 			log.Printf("write_analyzer_result error: %v", err)
 			continue
@@ -113,10 +125,72 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		}
 	}
 
+	if err := s.saveAttachments(ctx, messageID, barcode, attachments); err != nil {
+		log.Printf("attachments: %v", err)
+	}
+
 	if err := s.store.MarkProcessed(ctx, messageID); err != nil {
 		return messageID, false, err
 	}
 	return messageID, false, nil
+}
+
+func (s *Service) saveAttachments(ctx context.Context, messageID int64, barcode string, obxs []hl7.OBX) error {
+	if len(obxs) == 0 {
+		return nil
+	}
+	if s.attachmentsDir == "" {
+		log.Printf("ATTACHMENTS_DIR empty — skipping %d ED segments", len(obxs))
+		return nil
+	}
+
+	ehrID, err := s.store.ResolveEHRResultID(ctx, messageID)
+	if err != nil || ehrID == 0 {
+		return fmt.Errorf("no ehr_result_id for message %d (scalars may have failed)", messageID)
+	}
+
+	dir := filepath.Join(s.attachmentsDir, barcode, fmt.Sprintf("msg-%d", messageID))
+	for i, r := range obxs {
+		if r.Attachment == nil || len(r.Attachment.Data) == 0 {
+			continue
+		}
+		name := fmt.Sprintf("%03d_%s.bmp", i+1, sanitize(r.TestCode))
+		path, err := storage.SaveBMP(dir, name, r.Attachment.Data)
+		if err != nil {
+			log.Printf("save BMP %s: %v", name, err)
+			continue
+		}
+		attType := mapAttachmentType(r.TestCode, r.TestName, r.Attachment)
+		id, err := s.store.UploadResultAttachment(ctx, ehrID, attType, path, "image/bmp")
+		if err != nil {
+			log.Printf("upload attachment %s: %v", path, err)
+			continue
+		}
+		log.Printf("attachment saved id=%d path=%s type=%s", id, path, attType)
+	}
+	return nil
+}
+
+func mapAttachmentType(testCode, testName string, _ *hl7.ED) string {
+	s := strings.ToLower(testCode + " " + testName)
+	switch {
+	case strings.Contains(s, "histogram"):
+		return "histogram"
+	case strings.Contains(s, "scatter"):
+		return "scattergram"
+	default:
+		return "image"
+	}
+}
+
+func sanitize(s string) string {
+	s = strings.ReplaceAll(s, "^", "_")
+	s = strings.ReplaceAll(s, " ", "_")
+	s = strings.ReplaceAll(s, "/", "_")
+	if len(s) > 40 {
+		s = s[:40]
+	}
+	return s
 }
 
 func mapVisitType(vt string) string {
@@ -167,23 +241,23 @@ func rowToOrder(row *store.OrderRow) (*Order, error) {
 	}
 	tests := formatBS240ETests(codes)
 	if len(tests) == 0 {
-		return nil, nil // no mapped tests for this instrument → treat as not found
+		return nil, nil
 	}
 
 	return &Order{
 		PatientSampleID: row.PatientSampleID,
-		SampleID:       row.Barcode,
-		PatientName:    row.PatientName,
-		Sex:            mapSex(row.Sex),
-		PatientType:    mapVisitType(row.VisitType),
-		PaymentType:    "own",
-		SampleType:     row.SampleType,
-		SampleDisk:     "1",
-		SamplePosition: "1",
-		SampleNumber:   "1",
-		Dilution:       "1",
-		STAT:           mapSTAT(row.Priority),
-		Tests:          tests,
+		SampleID:        row.Barcode,
+		PatientName:     row.PatientName,
+		Sex:             mapSex(row.Sex),
+		PatientType:     mapVisitType(row.VisitType),
+		PaymentType:     "own",
+		SampleType:      row.SampleType,
+		SampleDisk:      "1",
+		SamplePosition:  "1",
+		SampleNumber:    "1",
+		Dilution:        "1",
+		STAT:            mapSTAT(row.Priority),
+		Tests:           tests,
 	}, nil
 }
 

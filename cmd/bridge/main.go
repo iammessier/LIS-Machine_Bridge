@@ -50,7 +50,7 @@ func main() {
 	defer db.Close(pool)
 
 	st := store.New(pool)
-	lisSvc := lis.NewService(st)
+	lisSvc := lis.NewService(st, cfg.AttachmentsDir)
 
 	configs := applyInstanceIDs(analyzers.DefaultConfigs(), cfg)
 
