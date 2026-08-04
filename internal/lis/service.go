@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/iammessier/lis-machine-bridge/internal/analyzers/h8"
 	"github.com/iammessier/lis-machine-bridge/internal/hl7"
 	"github.com/iammessier/lis-machine-bridge/internal/service/storage"
 	"github.com/iammessier/lis-machine-bridge/internal/store"
@@ -85,8 +87,9 @@ func (s *Service) IngestORU(ctx context.Context, instanceID int, connectionID in
 		return 0, false, err
 	}
 
+	connID := connectionID
 	messageID, already, err := s.store.RecordInbound(ctx,
-		instanceID, connectionID,
+		instanceID, &connID,
 		msg.Header.MessageID, msg.Header.MessageType,
 		barcode, sampleIDPtr, parsed,
 	)
@@ -304,4 +307,131 @@ func (s *Service) RecordOrderDownload(
 func (s *Service) AcknowledgeOrderDownload(ctx context.Context, instanceID int, messageControlID string) error {
 	log.Printf("ACK^Q03 acknowledge instance=%d control_id=%s", instanceID, messageControlID)
 	return s.store.AcknowledgeOrder(ctx, instanceID, messageControlID)
+}
+
+const (
+	h8MsgType   = "XPS^H8"
+	h8CodeHbA1c = "HBA1C" // must match instrument_test_mapping
+	h8CodeEAG   = "EAG"   // map to mg/dl value
+)
+
+func (s *Service) IngestH8Report(ctx context.Context, instanceID int, report *h8.Report) (int64, bool, error) {
+	barcode := report.SampleID
+
+	sampleID, err := s.store.ResolvePatientSampleID(ctx, barcode)
+	if err != nil {
+		return 0, false, err
+	}
+	var sampleIDPtr *int
+	if sampleID > 0 {
+		sampleIDPtr = &sampleID
+	}
+
+	parsed, err := json.Marshal(map[string]any{
+		"message_type": h8MsgType,
+		"series":       report.Series,
+		"sample_id":    report.SampleID,
+		"test_date":    report.TestDate,
+		"hba1c_ngsp":   report.HbA1cNGSP,
+		"hba1c_ifcc":   report.HbA1cIFCC,
+		"eag_mgdl":     report.EAGmgdl,
+		"eag_mmol":     report.EAGmmol,
+		"source":       report.SourcePath,
+	})
+	if err != nil {
+		return 0, false, err
+	}
+
+	messageID, already, err := s.store.RecordInbound(ctx,
+		instanceID, nil, // no TCP connection
+		report.ControlID, h8MsgType,
+		barcode, sampleIDPtr, parsed,
+	)
+	if err != nil {
+		return 0, false, err
+	}
+	if already {
+		return messageID, true, nil
+	}
+
+	received := report.TestDate
+	if received.IsZero() {
+		received = time.Now().UTC()
+	}
+
+	ok, err := s.store.WriteAnalyzerResult(ctx,
+		instanceID, messageID, barcode,
+		h8CodeHbA1c, report.HbA1cNGSP, "", "%", "F",
+		fmt.Sprintf("%d", report.Series), received,
+	)
+	if err != nil {
+		log.Printf("H8 write HBA1C: %v", err)
+	} else if !ok {
+		log.Printf("H8 write HBA1C rejected for %s", barcode)
+	}
+
+	if report.EAGmgdl != "" {
+		ok, err = s.store.WriteAnalyzerResult(ctx,
+			instanceID, messageID, barcode,
+			h8CodeEAG, report.EAGmgdl, "", "mg/dl", "F",
+			fmt.Sprintf("%d", report.Series), received,
+		)
+		if err != nil {
+			log.Printf("H8 write EAG: %v", err)
+		} else if !ok {
+			log.Printf("H8 write EAG rejected for %s", barcode)
+		}
+	}
+
+	if err := s.attachH8PDF(ctx, messageID, barcode, report); err != nil {
+		log.Printf("H8 PDF attach: %v", err)
+	}
+
+	if err := s.store.MarkProcessed(ctx, messageID); err != nil {
+		return messageID, false, err
+	}
+	return messageID, false, nil
+}
+
+func (s *Service) attachH8PDF(ctx context.Context, messageID int64, barcode string, report *h8.Report) error {
+	if s.attachmentsDir == "" {
+		log.Printf("H8 ATTACHMENTS_DIR empty — skipping PDF for %s", barcode)
+		return nil
+	}
+
+	tmpDir := filepath.Join(s.attachmentsDir, "_tmp", report.ControlID)
+	defer os.RemoveAll(tmpDir)
+
+	pdfPath, err := storage.ConvertXPSToPDF(report.SourcePath, tmpDir)
+	if err != nil {
+		return err
+	}
+
+	destDir := filepath.Join(s.attachmentsDir, barcode, fmt.Sprintf("msg-%d", messageID))
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return err
+	}
+	dest := filepath.Join(destDir, "report.pdf")
+	data, err := os.ReadFile(pdfPath)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dest, data, 0o644); err != nil {
+		return err
+	}
+
+	ehrID, err := s.store.ResolveEHRResultID(ctx, messageID)
+	if err != nil {
+		return err
+	}
+	if ehrID == 0 {
+		return fmt.Errorf("no ehr_result_id for message %d (scalars may have failed)", messageID)
+	}
+
+	id, err := s.store.UploadResultAttachment(ctx, ehrID, "pdf", dest, "application/pdf")
+	if err != nil {
+		return err
+	}
+	log.Printf("H8 attachment id=%d path=%s", id, dest)
+	return nil
 }

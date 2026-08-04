@@ -11,9 +11,14 @@ type Config struct {
 	LogRawHL7      bool
 	AttachmentsDir string
 
-	//Optional
+	// Optional MLLP analyzer instance IDs
 	BS240EInstanceID int
 	BC760InstanceID  int
+	BS600MInstanceID int
+
+	// H8 worker (file-based XPS ingest; separate from cmd/bridge)
+	H8InstanceID int
+	H8WatchDir   string
 }
 
 func Load() (Config, error) {
@@ -46,6 +51,23 @@ func Load() (Config, error) {
 		}
 		cfg.BC760InstanceID = id
 	}
+
+	if v := os.Getenv("BRIDGE_BS600M_INSTANCE_ID"); v != "" {
+		id, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("BRIDGE_BS600M_INSTANCE_ID: %w", err)
+		}
+		cfg.BS600MInstanceID = id
+	}
+
+	if v := os.Getenv("BRIDGE_H8_INSTANCE_ID"); v != "" {
+		id, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("BRIDGE_H8_INSTANCE_ID: %w", err)
+		}
+		cfg.H8InstanceID = id
+	}
+	cfg.H8WatchDir = os.Getenv("H8_WATCH_DIR")
 
 	return cfg, nil
 }

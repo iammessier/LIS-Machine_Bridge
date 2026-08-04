@@ -26,6 +26,9 @@ func applyInstanceIDs(configs []analyzers.Config, cfg config.Config) []analyzers
 
 		case analyzers.BC760:
 			out[i].InstanceID = cfg.BC760InstanceID
+
+		case analyzers.BS600M:
+			out[i].InstanceID = cfg.BS600MInstanceID
 		}
 
 	}

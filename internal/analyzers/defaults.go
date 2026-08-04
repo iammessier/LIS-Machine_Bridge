@@ -14,5 +14,11 @@ func DefaultConfigs() []Config {
 			Type: BC760,
 			Port: 5002,
 		},
+		{
+			ID:   "bs600m-1",
+			Name: "BS600M Chemistry",
+			Type: BS600M,
+			Port: 5003,
+		},
 	}
 }

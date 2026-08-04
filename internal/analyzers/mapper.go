@@ -16,6 +16,8 @@ func MapperFor(t Type) Mapper {
 		return bs240e.NewMapper()
 	case BC760:
 		return bc760.NewMapper()
+	case BS600M:
+		return nopMapper{}
 	default:
 		return nopMapper{}
 	}
